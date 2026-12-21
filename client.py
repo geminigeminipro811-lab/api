@@ -7,7 +7,7 @@ from pathlib import Path
 import requests
 
 API_URL = os.environ.get("API_URL") or input("URL API (https://xxx.vercel.app): ").strip()
-API_KEY = os.environ.get("API_KEY") or "20aItrZgE76Uxq5ssDw2qZB5VtJWjZNWlYhJZyP84Yg"
+API_KEY = os.environ.get("API_KEY") or input("API key: ").strip()
 FIELDS = ["cid", "waktu", "username", "sumber", "link_wa", "komentar_asli"]
 CSV_PATH, TXT_PATH = Path("wa_grup_tiktok.csv"), Path("wa_links.txt")
 FIRST_PAGES, POLL_PAGES, INTERVAL = 20, 2, 30
