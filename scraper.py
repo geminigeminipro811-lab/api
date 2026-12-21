@@ -24,6 +24,10 @@ PROXY_LIST_URL = os.environ.get("PROXY_LIST_URL") or "https://api.ikyyxd.my.id/v
 PROXY_CACHE_SECONDS = 600
 PROXY_TRIES = 3
 _proxy_cache = {"at": 0.0, "items": []}
+# Ingatan sementara (selama instance server hidup)
+BAD_PROXY_SECONDS = 600
+_bad_proxies = {}
+_good_proxy = {"url": None}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_REPLY_PAGES = 5
 
@@ -76,8 +80,33 @@ def resolve_video(session, url_or_id):
     raise ValueError("Tidak bisa mengambil video_id dari URL tersebut")
 
 
+def _parse_proxies(entries):
+    items = []
+    for entry in entries:
+        parts = str(entry).strip().split(":")
+        if len(parts) == 4 and parts[1].isdigit():
+            host, port, user, password = parts
+            items.append(f"http://{quote(user, safe='')}:{quote(password, safe='')}@{host}:{port}")
+    return items
+
+
+def pick_proxies(proxies):
+    """Proxy terakhir yang berhasil dulu; yang baru saja gagal dilewati."""
+    now = time.monotonic()
+    usable = [p for p in proxies if now - _bad_proxies.get(p, -BAD_PROXY_SECONDS) >= BAD_PROXY_SECONDS]
+    usable = usable or proxies
+    random.shuffle(usable := list(usable))
+    if _good_proxy["url"] in usable:
+        usable.remove(_good_proxy["url"])
+        usable.insert(0, _good_proxy["url"])
+    return usable[:PROXY_TRIES]
+
+
 def load_proxies():
     """Daftar "ip:port:user:pass" -> URL proxy HTTP. Disimpan sebentar di memori."""
+    own = os.environ.get("PROXIES", "")  # proxy milik sendiri: ip:port:user:pass,ip:port:user:pass
+    if own:
+        return _parse_proxies(own.split(","))
     if PROXY_LIST_URL.lower() == "off":
         return []
     if _proxy_cache["items"] and time.monotonic() - _proxy_cache["at"] < PROXY_CACHE_SECONDS:
@@ -85,13 +114,7 @@ def load_proxies():
     try:
         resp = requests.get(PROXY_LIST_URL, timeout=TIMEOUT)
         resp.raise_for_status()
-        entries = resp.json()
-        items = []
-        for entry in entries:
-            parts = str(entry).strip().split(":")
-            if len(parts) == 4 and parts[1].isdigit():
-                host, port, user, password = parts
-                items.append(f"http://{quote(user, safe='')}:{quote(password, safe='')}@{host}:{port}")
+        items = _parse_proxies(resp.json())
     except (requests.RequestException, ValueError, TypeError):
         return _proxy_cache["items"]
     _proxy_cache.update(at=time.monotonic(), items=items)
@@ -281,7 +304,7 @@ def scan(url_or_id, cursor=0, offset=0, pages=2, replies=False, use_qr=True, bud
 
     # Coba beberapa proxy acak, terakhir koneksi langsung
     proxies = load_proxies()
-    attempts = random.sample(proxies, min(PROXY_TRIES, len(proxies))) + [None]
+    attempts = pick_proxies(proxies) + [None]
     errors = []
     for proxy in attempts:
         if proxy and errors and time.monotonic() - start > budget / 2:
@@ -291,8 +314,11 @@ def scan(url_or_id, cursor=0, offset=0, pages=2, replies=False, use_qr=True, bud
             video_id, video_url = resolve_video(session, url_or_id)
             warmup(session, video_url)
             data = fetch(session, video_id, video_url, cursor)
+            _good_proxy["url"] = proxy
             break
         except (TikTokError, requests.RequestException) as e:
+            if proxy:
+                _bad_proxies[proxy] = time.monotonic()
             errors.append(f"{proxy_label(proxy)}: {_short(e)}")
     else:
         raise TikTokError("semua percobaan gagal | " + " | ".join(errors))
