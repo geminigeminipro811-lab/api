@@ -64,13 +64,9 @@ def scan_endpoint():
     except TikTokError as e:
         return error(f"TikTok: {e}", 502)
     if request.args.get("format") == "txt":
-        lines = [f"{r['link_wa']}  ({r['sumber']})" + (f"\n  QR: {r['qr_gambar']}" if r.get("qr_gambar") else "")
-                 for r in data["results"]]
-        lines = lines or ["Tidak ada link grup WA."]
+        lines = data["links"] or ["Tidak ada link grup WA."]
         if data["next"]:
             lines.append(f"BELUM SELESAI, lanjutkan dengan cursor={data['next']['cursor']} offset={data['next']['offset']}")
-        else:
-            lines.append("Semua komentar sudah dipindai.")
         return app.response_class("\n".join(lines) + "\n", mimetype="text/plain")
     return jsonify({"ok": True, **data})
 
