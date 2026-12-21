@@ -107,6 +107,16 @@ def _clean(message):
     return re.sub(r"//[^/\s'@]+@", "//***@", str(message))
 
 
+def _short(error):
+    """Pesan error ringkas untuk respons API."""
+    text = _clean(error)
+    if "ProxyError" in text or "Unable to connect to proxy" in text:
+        return "proxy tidak bisa dihubungi"
+    if "timed out" in text.lower():
+        return "timeout"
+    return text[:150]
+
+
 def new_session(proxy=None):
     session = requests.Session()
     if proxy:
@@ -236,10 +246,11 @@ def _process(comment, results, seen, warnings, use_qr):
         "komentar_asli": " ".join(text.split()),
     }
 
-    def add(link, source):
+    def add(link, source, image=""):
         if link not in seen:
             seen.add(link)
-            results.append({**base, "sumber": source, "link_wa": link})
+            results.append({**base, "sumber": source, "link_wa": link,
+                            **({"qr_gambar": image} if image else {})})
 
     for link in extract_wa_links(text):
         add(link, "TEKS")
@@ -249,7 +260,7 @@ def _process(comment, results, seen, warnings, use_qr):
             if error:
                 warnings.append(f"QR cid={cid}: {error}")
             for link in links:
-                add(link, "QR")
+                add(link, "QR", urls[0])
     for reply in comment.get("reply_comment") or []:
         _process(reply, results, seen, warnings, use_qr)
 
@@ -282,7 +293,7 @@ def scan(url_or_id, cursor=0, offset=0, pages=2, replies=False, use_qr=True, bud
             data = fetch(session, video_id, video_url, cursor)
             break
         except (TikTokError, requests.RequestException) as e:
-            errors.append(f"{proxy_label(proxy)}: {_clean(e)}")
+            errors.append(f"{proxy_label(proxy)}: {_short(e)}")
     else:
         raise TikTokError("semua percobaan gagal | " + " | ".join(errors))
 
@@ -291,10 +302,21 @@ def scan(url_or_id, cursor=0, offset=0, pages=2, replies=False, use_qr=True, bud
 
     while has_more and pages_done < pages:
         if pages_done:
-            try:
-                data = fetch(session, video_id, video_url, cursor)
-            except TikTokError as e:
-                warnings.append(f"Berhenti di cursor={cursor}: {_clean(e)}")
+            time.sleep(0.5)
+            for retry in range(PROXY_TRIES):
+                try:
+                    data = fetch(session, video_id, video_url, cursor)
+                    break
+                except TikTokError as e:
+                    failure = _short(e)
+                    proxy = random.choice(proxies) if proxies and retry < PROXY_TRIES - 2 else None
+                    session = new_session(proxy)
+                    try:
+                        warmup(session, video_url)
+                    except requests.RequestException:
+                        pass
+            else:
+                warnings.append(f"Berhenti di cursor={cursor}: {failure}")
                 break
 
         comments = data.get("comments") or []
@@ -307,8 +329,11 @@ def scan(url_or_id, cursor=0, offset=0, pages=2, replies=False, use_qr=True, bud
             processed += 1
 
             if replies and int(comment.get("reply_comment_total") or 0) > 0:
-                _scan_replies(session, video_id, video_url, str(comment.get("cid")),
-                              results, seen, warnings, use_qr, deadline)
+                complete = _scan_replies(session, video_id, video_url, str(comment.get("cid")),
+                                         results, seen, warnings, use_qr, deadline)
+                if not complete and processed > 1:
+                    return {**_response(video_id, results, warnings, cursor, index, True, True),
+                            "proxy": proxy_label(proxy)}
 
         offset = 0
         pages_done += 1
@@ -325,7 +350,7 @@ def _scan_replies(session, video_id, referer, cid, results, seen, warnings, use_
     for _ in range(MAX_REPLY_PAGES):
         if time.monotonic() > deadline:
             warnings.append(f"Balasan cid={cid} belum lengkap (batas waktu)")
-            return
+            return False
         try:
             data = api_get_json(
                 session,
@@ -335,19 +360,21 @@ def _scan_replies(session, video_id, referer, cid, results, seen, warnings, use_
                 referer,
             )
         except TikTokError as e:
-            warnings.append(f"Balasan cid={cid}: {e}")
-            return
+            warnings.append(f"Balasan cid={cid}: {_short(e)}")
+            return True
         for reply in data.get("comments") or []:
             _process(reply, results, seen, warnings, use_qr)
         if not data.get("has_more"):
-            return
+            return True
         cursor = data.get("cursor", cursor + 20)
+    return True
 
 
 def _response(video_id, results, warnings, cursor, offset, has_more, timed_out):
     return {
         "video_id": video_id,
         "total": len(results),
+        "links": [r["link_wa"] for r in results],
         "results": results,
         "has_more": has_more,
         "next": {"cursor": cursor, "offset": offset} if has_more else None,
