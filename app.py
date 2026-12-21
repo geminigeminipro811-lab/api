@@ -1,12 +1,12 @@
 import hmac
 import os
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, request, send_from_directory
 
+from checker import filter_active
 from scraper import TikTokError, scan
 
-# Env API_KEY (jika ada) menang atas nilai ini. Repo harus PRIVATE.
-API_KEY = os.environ.get("API_KEY") or "20aItrZgE76Uxq5ssDw2qZB5VtJWjZNWlYhJZyP84Yg"
+API_KEY = os.environ.get("API_KEY", "")  # isi di Vercel, jangan tulis di kode
 
 app = Flask(__name__)
 app.json.sort_keys = False
@@ -23,13 +23,19 @@ def int_arg(name, default, low, high):
     return max(low, min(value, high))
 
 
+@app.get("/docs")
+def docs():
+    return send_from_directory(app.root_path, "docs.html")
+
+
 @app.get("/")
 def index():
     return jsonify({
         "name": "tiktok-wa-api",
+        "docs": "/docs",
         "endpoints": {
             "GET /api/health": "cek status",
-            "GET /api/scan": "header X-API-Key; query: url, cursor, offset, pages (1-10), all (0/1), format (txt), replies (0/1), qr (0/1)",
+            "GET /api/scan": "header X-API-Key; query: url, cursor, offset, pages (1-10), all (0/1), check (0/1), format (txt), replies (0/1), qr (0/1)",
         },
     })
 
@@ -41,6 +47,8 @@ def health():
 
 @app.get("/api/scan")
 def scan_endpoint():
+    if not API_KEY:
+        return error("Environment variable API_KEY belum diisi di Vercel", 503)
     if not hmac.compare_digest(request.headers.get("X-API-Key", "").encode(), API_KEY.encode()):
         return error("API key salah atau tidak ada", 401)
 
@@ -48,7 +56,8 @@ def scan_endpoint():
     if not url:
         return error("Parameter 'url' wajib diisi (URL atau video ID TikTok)", 400)
 
-    scan_all = request.args.get("all") == "1"
+    # Default: scan semua dalam 1 request; kalau "pages" dikirim, hanya sebanyak itu
+    scan_all = request.args.get("all", "0" if "pages" in request.args else "1") != "0"
     try:
         data = scan(
             url,
@@ -63,6 +72,8 @@ def scan_endpoint():
         return error(str(e), 400)
     except TikTokError as e:
         return error(f"TikTok: {e}", 502)
+    if request.args.get("check", "1") != "0":
+        data = filter_active(data)
     if request.args.get("format") == "txt":
         lines = data["links"] or ["Tidak ada link grup WA."]
         if data["next"]:
