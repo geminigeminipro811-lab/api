@@ -1,0 +1,5 @@
+__pycache__/
+.env
+.vercel/
+*.csv
+wa_links.txt
