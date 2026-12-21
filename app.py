@@ -6,7 +6,7 @@ from flask import Flask, jsonify, request, send_from_directory
 from checker import filter_active
 from scraper import TikTokError, scan
 
-API_KEY = os.environ.get("API_KEY", "")  # isi di Vercel, jangan tulis di kode
+API_KEY = os.environ.get("API_KEY", "20aItrZgE76Uxq5ssDw2qZB5VtJWjZNWlYhJZyP84Yg")  # isi di Vercel, jangan tulis di kode
 
 app = Flask(__name__)
 app.json.sort_keys = False
