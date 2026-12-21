@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dokumentasi tiktok-wa-api</title>
+<style>
+:root{--bg:#fff;--fg:#17202a;--muted:#5d6a78;--line:#dde3ea;--code:#f3f5f8;--accent:#0b7a53}
+@media (prefers-color-scheme:dark){:root{--bg:#10151b;--fg:#e6ebf0;--muted:#98a5b3;--line:#2a333d;--code:#19212a;--accent:#4fd1a0}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 64px}
+h1{margin:0 0 4px;font-size:1.7rem}
+h2{margin:36px 0 10px;font-size:1.2rem;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{margin:20px 0 6px;font-size:1rem}
+a{color:var(--accent)}
+.muted{color:var(--muted)}
+nav a{display:inline-block;margin:0 12px 6px 0}
+code{background:var(--code);border-radius:4px;padding:1px 5px;font-size:.9em;overflow-wrap:anywhere}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px;overflow-x:auto;margin:8px 0}
+pre code{padding:0;background:none;overflow-wrap:normal}
+.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+th,td{border-bottom:1px solid var(--line);text-align:left;padding:7px 10px 7px 0;vertical-align:top}
+.get{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<main>
+<h1>tiktok-wa-api</h1>
+<p class="muted">Mencari link grup WhatsApp di komentar video TikTok, dari teks maupun gambar QR.</p>
+<nav><a href="#mulai">Mulai cepat</a><a href="#endpoint">Endpoint</a><a href="#param">Parameter</a><a href="#respons">Respons</a><a href="#error">Error</a><a href="#setup">Pengaturan</a></nav>
+
+<h2 id="mulai">Mulai cepat</h2>
+<p>Satu request memindai semua komentar dan balasan, lalu selesai. Jalankan di Termux atau terminal:</p>
+<pre><code>read -rsp "API key: " KEY; echo
+curl -G "<span class="base">https://api-xi-nine-39.vercel.app</span>/api/scan" \
+  -H "X-API-Key: $KEY" \
+  --data-urlencode "url=LINK_VIDEO_TIKTOK" \
+  -d format=txt</code></pre>
+<p>Hasilnya satu link per baris:</p>
+<pre><code>https://chat.whatsapp.com/XXXXXXXXXXXXXXXXXXXXXX
+https://chat.whatsapp.com/YYYYYYYYYYYYYYYYYYYYYY</code></pre>
+<p>Simpan ke file dengan menambahkan <code>| tee hasil.txt</code> di akhir perintah.</p>
+
+<h2 id="endpoint">Endpoint</h2>
+<div class="table"><table>
+<tr><th>Alamat</th><th>Fungsi</th><th>API key</th></tr>
+<tr><td><span class="get">GET</span> <code>/api/scan</code></td><td>Memindai komentar video</td><td>Wajib</td></tr>
+<tr><td><span class="get">GET</span> <code>/api/health</code></td><td>Cek server hidup dan key sudah diisi</td><td>Tidak</td></tr>
+<tr><td><span class="get">GET</span> <code>/docs</code></td><td>Halaman ini</td><td>Tidak</td></tr>
+</table></div>
+<p>API key dikirim lewat header <code>X-API-Key</code>, bukan di alamat URL.</p>
+
+<h2 id="param">Parameter /api/scan</h2>
+<div class="table"><table>
+<tr><th>Nama</th><th>Default</th><th>Keterangan</th></tr>
+<tr><td><code>url</code></td><td>wajib</td><td>Link video/foto TikTok (termasuk <code>vt.tiktok.com</code>) atau video ID</td></tr>
+<tr><td><code>format</code></td><td>JSON</td><td><code>txt</code> = hanya daftar link</td></tr>
+<tr><td><code>check</code></td><td>1</td><td>Buang link yang terdeteksi mati. <code>0</code> = tampilkan semua</td></tr>
+<tr><td><code>qr</code></td><td>1</td><td>Baca gambar QR. <code>0</code> = lewati (lebih cepat)</td></tr>
+<tr><td><code>replies</code></td><td>1</td><td>Pindai balasan, maksimal 100 per komentar. Default 0 jika <code>pages</code> dipakai</td></tr>
+<tr><td><code>pages</code></td><td>semua</td><td>Batasi jumlah halaman (1-10, 20 komentar per halaman)</td></tr>
+<tr><td><code>all</code></td><td>1</td><td>Scan semua. Default 0 jika <code>pages</code> dipakai</td></tr>
+<tr><td><code>cursor</code>, <code>offset</code></td><td>0</td><td>Melanjutkan scan yang belum selesai</td></tr>
+</table></div>
+
+<h2 id="respons">Respons</h2>
+<h3>JSON (default)</h3>
+<pre><code>{
+  "ok": true,
+  "video_id": "7700000000000000000",
+  "total": 1,
+  "links": ["https://chat.whatsapp.com/XXXXXXXXXXXXXXXXXXXXXX"],
+  "results": [
+    {
+      "cid": "7700000000000000001",
+      "waktu": "2026-12-18 11:35:32",
+      "username": "contoh_user",
+      "komentar_asli": "sini join",
+      "sumber": "QR",
+      "link_wa": "https://chat.whatsapp.com/XXXXXXXXXXXXXXXXXXXXXX",
+      "qr_gambar": "https://...",
+      "status": "aktif",
+      "nama_grup": "Contoh Grup"
+    }
+  ],
+  "has_more": false,
+  "next": null,
+  "timed_out": false,
+  "warnings": [],
+  "proxy": "1.2.3.4:5000",
+  "link_mati": []
+}</code></pre>
+<div class="table"><table>
+<tr><th>Field</th><th>Arti</th></tr>
+<tr><td><code>sumber</code></td><td><code>TEKS</code> dari tulisan komentar, <code>QR</code> dari gambar</td></tr>
+<tr><td><code>qr_gambar</code></td><td>Alamat gambar QR (hanya untuk sumber QR, bisa kedaluwarsa)</td></tr>
+<tr><td><code>status</code></td><td><code>aktif</code> atau <code>tidak_diketahui</code>. Grup penuh bisa tetap tampil aktif</td></tr>
+<tr><td><code>link_mati</code></td><td>Link yang dibuang karena terdeteksi mati</td></tr>
+<tr><td><code>has_more</code>, <code>next</code></td><td>Ada sisa komentar, beserta posisi lanjutannya</td></tr>
+<tr><td><code>warnings</code></td><td>Masalah yang tidak menggagalkan scan, misalnya proxy mati</td></tr>
+<tr><td><code>proxy</code></td><td>Proxy yang dipakai, atau <code>direct</code></td></tr>
+</table></div>
+<h3>Scan belum selesai</h3>
+<p>Satu request dibatasi sekitar 5 menit. Pada video dengan sangat banyak komentar, <code>has_more</code> bernilai <code>true</code> (di format txt muncul <code>BELUM SELESAI</code>). Ulangi request dengan nilai dari <code>next</code>:</p>
+<pre><code>-d cursor=200 -d offset=5</code></pre>
+
+<h2 id="error">Error</h2>
+<p>Bentuknya <code>{"ok": false, "error": "..."}</code></p>
+<div class="table"><table>
+<tr><th>Kode</th><th>Penyebab</th><th>Solusi</th></tr>
+<tr><td>400</td><td>Parameter salah atau bukan link TikTok</td><td>Periksa <code>url</code> dan angka yang dikirim</td></tr>
+<tr><td>401</td><td>API key salah atau tidak dikirim</td><td>Periksa header <code>X-API-Key</code></td></tr>
+<tr><td>502</td><td>TikTok menolak lewat semua proxy dan koneksi langsung</td><td>Tunggu sebentar, atau ganti proxy</td></tr>
+<tr><td>503</td><td><code>API_KEY</code> belum diisi</td><td>Isi di Vercel, lalu redeploy</td></tr>
+<tr><td>500 / 504</td><td>Server error atau melewati batas waktu</td><td>Cek Logs di Vercel</td></tr>
+</table></div>
+
+<h2 id="setup">Pengaturan di Vercel</h2>
+<p>Settings &gt; Environment Variables. Redeploy setelah mengubah.</p>
+<div class="table"><table>
+<tr><th>Nama</th><th>Wajib</th><th>Isi</th></tr>
+<tr><td><code>API_KEY</code></td><td>Ya</td><td>String acak panjang buatan sendiri</td></tr>
+<tr><td><code>PROXIES</code></td><td>Tidak</td><td>Proxy sendiri: <code>ip:port:user:pass</code>, pisahkan dengan koma</td></tr>
+<tr><td><code>PROXY_LIST_URL</code></td><td>Tidak</td><td>Sumber daftar proxy lain (JSON array), atau <code>off</code></td></tr>
+</table></div>
+</main>
+<script>
+if (location.protocol === "https:") document.querySelectorAll(".base").forEach(function (e) { e.textContent = location.origin; });
+</script>
+</body>
+</html>
