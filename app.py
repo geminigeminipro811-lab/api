@@ -10,6 +10,8 @@ API_KEY = os.environ.get("API_KEY") or "20aItrZgE76Uxq5ssDw2qZB5VtJWjZNWlYhJZyP8
 
 app = Flask(__name__)
 app.json.sort_keys = False
+app.json.compact = False  # JSON berindentasi
+app.json.ensure_ascii = False  # emoji tampil apa adanya
 
 
 def error(message, status):
@@ -27,7 +29,7 @@ def index():
         "name": "tiktok-wa-api",
         "endpoints": {
             "GET /api/health": "cek status",
-            "GET /api/scan": "header X-API-Key; query: url, cursor, offset, pages (1-10), replies (0/1), qr (0/1)",
+            "GET /api/scan": "header X-API-Key; query: url, cursor, offset, pages (1-10), all (0/1), format (txt), replies (0/1), qr (0/1)",
         },
     })
 
@@ -46,19 +48,30 @@ def scan_endpoint():
     if not url:
         return error("Parameter 'url' wajib diisi (URL atau video ID TikTok)", 400)
 
+    scan_all = request.args.get("all") == "1"
     try:
         data = scan(
             url,
             cursor=int_arg("cursor", 0, 0, 10**9),
             offset=int_arg("offset", 0, 0, 100),
-            pages=int_arg("pages", 2, 1, 10),
-            replies=request.args.get("replies") == "1",
+            pages=1000 if scan_all else int_arg("pages", 2, 1, 10),
+            budget=260 if scan_all else 45,
+            replies=request.args.get("replies", "1" if scan_all else "0") == "1",
             use_qr=request.args.get("qr", "1") != "0",
         )
     except ValueError as e:
         return error(str(e), 400)
     except TikTokError as e:
         return error(f"TikTok: {e}", 502)
+    if request.args.get("format") == "txt":
+        lines = [f"{r['link_wa']}  ({r['sumber']})" + (f"\n  QR: {r['qr_gambar']}" if r.get("qr_gambar") else "")
+                 for r in data["results"]]
+        lines = lines or ["Tidak ada link grup WA."]
+        if data["next"]:
+            lines.append(f"BELUM SELESAI, lanjutkan dengan cursor={data['next']['cursor']} offset={data['next']['offset']}")
+        else:
+            lines.append("Semua komentar sudah dipindai.")
+        return app.response_class("\n".join(lines) + "\n", mimetype="text/plain")
     return jsonify({"ok": True, **data})
 
 
